@@ -225,7 +225,10 @@ const executeYouTubeSearch = async (params) => {
     ...params,
   });
   const items = Array.isArray(data?.items) ? data.items : [];
-  return items.map(mapYouTubeItem).filter((item) => Boolean(item.id));
+  return {
+    items: items.map(mapYouTubeItem).filter((item) => Boolean(item.id)),
+    nextPageToken: data.nextPageToken || null,
+  };
 };
 
 export const youtubeProvider = {
@@ -243,7 +246,12 @@ export const youtubeProvider = {
         : "YOUTUBE_API_KEY is not configured in server/.env.",
     };
   },
-  async search(query, maxResults = env.searchMaxResults, type = "video") {
+  async search(
+    query,
+    maxResults = env.searchMaxResults,
+    type = "video",
+    pageToken = ""
+  ) {
     const normalizedType = ALLOWED_SEARCH_TYPES.has(type) ? type : "video";
     const apiType =
       normalizedType === "all" ? "video,playlist,channel" : normalizedType;
@@ -258,11 +266,16 @@ export const youtubeProvider = {
     if (normalizedType === "video") {
       params.videoEmbeddable = "true";
     }
+    if (pageToken) {
+      params.pageToken = pageToken;
+    }
 
-    const results = await executeYouTubeSearch(params);
-    return normalizedType === "all"
-      ? results
-      : results.filter((item) => item.type === normalizedType);
+    const { items, nextPageToken } = await executeYouTubeSearch(params);
+    const filtered =
+      normalizedType === "all"
+        ? items
+        : items.filter((item) => item.type === normalizedType);
+    return { results: filtered, nextPageToken };
   },
   async getChannelDetails(channelId, maxResults = env.searchMaxResults) {
     const [channelData, playlistData] = await Promise.all([
@@ -294,7 +307,9 @@ export const youtubeProvider = {
       handle: snippet.customUrl || "",
       description: decodeHtmlEntities(snippet.description || ""),
       thumbnail: pickThumbnail(snippet.thumbnails),
-      bannerUrl: rawBanner ? `${rawBanner}=w1707-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj` : "",
+      bannerUrl: rawBanner
+        ? `${rawBanner}=w1707-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj`
+        : "",
       subscriberCount: stats.hiddenSubscriberCount
         ? null
         : stats.subscriberCount || null,
@@ -307,6 +322,7 @@ export const youtubeProvider = {
       channelItem.contentDetails?.relatedPlaylists?.uploads || null;
 
     let rawVideos = [];
+    let videosNextPageToken = null;
     if (uploadsPlaylistId) {
       const uploadsData = await fetchYouTubeJson("playlistItems", {
         part: "snippet,contentDetails",
@@ -317,11 +333,13 @@ export const youtubeProvider = {
       rawVideos = (uploadsData.items || [])
         .map((item) => mapPlaylistItemToVideo(item, channel.title))
         .filter(Boolean);
+      videosNextPageToken = uploadsData.nextPageToken || null;
     }
 
     const playlists = (playlistData.items || [])
       .map(mapPlaylistSummary)
       .filter((p) => p.itemCount === null || p.itemCount > 0);
+    const playlistsNextPageToken = playlistData.nextPageToken || null;
 
     // Build up to 2 featured playlist shelves for the Home tab
     const shelfSources = playlists.slice(0, 2);
@@ -364,18 +382,84 @@ export const youtubeProvider = {
         videos: s.items.map(attachDetails),
       }));
 
-    return { channel, videos, playlists, shelves };
+    return {
+      channel,
+      uploadsPlaylistId,
+      videos,
+      videosNextPageToken,
+      playlists,
+      playlistsNextPageToken,
+      shelves,
+    };
   },
-  async searchChannelVideos(channelId, query, maxResults = env.searchMaxResults) {
-    const rawVideos = await executeYouTubeSearch({
+  async getMoreChannelVideos(
+    uploadsPlaylistId,
+    pageToken = "",
+    maxResults = env.searchMaxResults
+  ) {
+    const params = {
+      part: "snippet,contentDetails",
+      playlistId: uploadsPlaylistId,
+      maxResults: String(Math.min(maxResults, 24)),
+    };
+    if (pageToken) {
+      params.pageToken = pageToken;
+    }
+
+    const uploadsData = await fetchYouTubeJson("playlistItems", params);
+    const rawVideos = (uploadsData.items || [])
+      .map((item) => mapPlaylistItemToVideo(item))
+      .filter(Boolean);
+    const results = await enrichVideos(rawVideos).catch(() => rawVideos);
+    return {
+      results,
+      nextPageToken: uploadsData.nextPageToken || null,
+    };
+  },
+  async getMoreChannelPlaylists(
+    channelId,
+    pageToken = "",
+    maxResults = env.searchMaxResults
+  ) {
+    const params = {
+      part: "snippet,contentDetails",
+      channelId,
+      maxResults: String(Math.min(maxResults, 24)),
+    };
+    if (pageToken) {
+      params.pageToken = pageToken;
+    }
+
+    const playlistData = await fetchYouTubeJson("playlists", params);
+    const results = (playlistData.items || [])
+      .map(mapPlaylistSummary)
+      .filter((p) => p.itemCount === null || p.itemCount > 0);
+    return {
+      results,
+      nextPageToken: playlistData.nextPageToken || null,
+    };
+  },
+  async searchChannelVideos(
+    channelId,
+    query,
+    maxResults = env.searchMaxResults,
+    pageToken = ""
+  ) {
+    const params = {
       channelId,
       q: query,
       type: "video",
       videoEmbeddable: "true",
       maxResults: String(Math.min(maxResults, 24)),
-    });
-    const videosOnly = rawVideos.filter((item) => item.type === "video");
-    return enrichVideos(videosOnly).catch(() => videosOnly);
+    };
+    if (pageToken) {
+      params.pageToken = pageToken;
+    }
+
+    const { items, nextPageToken } = await executeYouTubeSearch(params);
+    const videosOnly = items.filter((item) => item.type === "video");
+    const results = await enrichVideos(videosOnly).catch(() => videosOnly);
+    return { results, nextPageToken };
   },
   async getPlaylistDetails(playlistId, maxResults = 25) {
     const [playlistData, itemsData] = await Promise.all([
