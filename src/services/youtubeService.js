@@ -366,6 +366,17 @@ export const youtubeProvider = {
 
     return { channel, videos, playlists, shelves };
   },
+  async searchChannelVideos(channelId, query, maxResults = env.searchMaxResults) {
+    const rawVideos = await executeYouTubeSearch({
+      channelId,
+      q: query,
+      type: "video",
+      videoEmbeddable: "true",
+      maxResults: String(Math.min(maxResults, 24)),
+    });
+    const videosOnly = rawVideos.filter((item) => item.type === "video");
+    return enrichVideos(videosOnly).catch(() => videosOnly);
+  },
   async getPlaylistDetails(playlistId, maxResults = 25) {
     const [playlistData, itemsData] = await Promise.all([
       fetchYouTubeJson("playlists", {

@@ -159,6 +159,97 @@ export const getChannelVideos = async (req, res) => {
   }
 };
 
+export const searchChannelVideos = async (req, res) => {
+  const rawProvider = typeof req.query.provider === "string" ? req.query.provider : "youtube";
+  const rawChannelId = typeof req.query.id === "string" ? req.query.id : "";
+  const rawQuery = typeof req.query.q === "string" ? req.query.q : "";
+  const providerId = rawProvider.trim().toLowerCase();
+  const channelId = rawChannelId.trim();
+  const query = rawQuery.trim();
+
+  const provider = getProvider(providerId);
+  if (!provider) {
+    return res.status(400).json({
+      success: false,
+      provider: providerId,
+      code: "INVALID_PROVIDER",
+      error: `Unsupported provider "${providerId}". Available providers: ${listProviderIds().join(", ")}.`,
+    });
+  }
+
+  if (!provider.available || typeof provider.searchChannelVideos !== "function") {
+    const status = provider.getStatus();
+    return res.status(503).json({
+      success: false,
+      provider: provider.id,
+      code: "PROVIDER_UNAVAILABLE",
+      error: status.reason || `In-channel search is not available for ${provider.name}.`,
+    });
+  }
+
+  if (!channelId) {
+    return res.status(400).json({
+      success: false,
+      provider: provider.id,
+      code: "MISSING_CHANNEL_ID",
+      error: "A valid channel ID is required.",
+    });
+  }
+
+  if (!query) {
+    return res.status(400).json({
+      success: false,
+      provider: provider.id,
+      code: "EMPTY_QUERY",
+      error: "Please enter a search keyword.",
+    });
+  }
+
+  if (query.length > MAX_QUERY_LENGTH) {
+    return res.status(400).json({
+      success: false,
+      provider: provider.id,
+      code: "QUERY_TOO_LONG",
+      error: `Search query must be ${MAX_QUERY_LENGTH} characters or fewer.`,
+    });
+  }
+
+  try {
+    const results = await provider.searchChannelVideos(
+      channelId,
+      query,
+      env.searchMaxResults
+    );
+    return res.json({
+      success: true,
+      provider: provider.id,
+      channelId,
+      query,
+      results,
+    });
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        provider: provider.id,
+        code: error.code,
+        error: error.message,
+      });
+    }
+
+    console.error(
+      `[VideoHub] Unexpected error searching ${provider.id} channel:`,
+      error
+    );
+    return res.status(500).json({
+      success: false,
+      provider: provider.id,
+      code: "INTERNAL_ERROR",
+      error: "An unexpected error occurred while searching this channel.",
+    });
+  }
+};
+
 export const getPlaylistDetails = async (req, res) => {
   const rawProvider = typeof req.query.provider === "string" ? req.query.provider : "youtube";
   const rawPlaylistId = typeof req.query.id === "string" ? req.query.id : "";
