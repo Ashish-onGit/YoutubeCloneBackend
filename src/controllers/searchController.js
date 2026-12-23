@@ -409,6 +409,41 @@ export const getMoreChannelPlaylists = async (req, res) => {
   }
 };
 
+export const getSearchSuggestions = async (req, res) => {
+  const rawProvider =
+    typeof req.query.provider === "string" ? req.query.provider : "youtube";
+  const rawQuery = typeof req.query.q === "string" ? req.query.q : "";
+  const providerId = rawProvider.trim().toLowerCase();
+  const query = rawQuery.trim();
+
+  const provider = getProvider(providerId);
+  if (!provider || !provider.available || typeof provider.getSuggestions !== "function") {
+    return res.json({
+      success: true,
+      provider: providerId,
+      query,
+      suggestions: [],
+    });
+  }
+
+  if (!query || query.length > MAX_QUERY_LENGTH) {
+    return res.json({
+      success: true,
+      provider: provider.id,
+      query,
+      suggestions: [],
+    });
+  }
+
+  const suggestions = await provider.getSuggestions(query, 8);
+  return res.json({
+    success: true,
+    provider: provider.id,
+    query,
+    suggestions,
+  });
+};
+
 export const getPlaylistDetails = async (req, res) => {
   const rawProvider = typeof req.query.provider === "string" ? req.query.provider : "youtube";
   const rawPlaylistId = typeof req.query.id === "string" ? req.query.id : "";

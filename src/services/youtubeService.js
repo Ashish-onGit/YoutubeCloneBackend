@@ -461,6 +461,30 @@ export const youtubeProvider = {
     const results = await enrichVideos(videosOnly).catch(() => videosOnly);
     return { results, nextPageToken };
   },
+  async getSuggestions(query, limit = 8) {
+    const url = new URL("https://suggestqueries.google.com/complete/search");
+    url.searchParams.set("client", "firefox");
+    url.searchParams.set("ds", "yt");
+    url.searchParams.set("q", query);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000);
+
+    try {
+      const response = await fetch(url.toString(), { signal: controller.signal });
+      if (!response.ok) return [];
+      const data = await response.json().catch(() => null);
+      if (!Array.isArray(data) || !Array.isArray(data[1])) return [];
+      return data[1]
+        .filter((entry) => typeof entry === "string" && entry.trim())
+        .map((entry) => entry.trim())
+        .slice(0, limit);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  },
   async getPlaylistDetails(playlistId, maxResults = 25) {
     const [playlistData, itemsData] = await Promise.all([
       fetchYouTubeJson("playlists", {

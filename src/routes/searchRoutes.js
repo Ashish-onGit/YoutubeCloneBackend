@@ -5,6 +5,7 @@ import {
   getMoreChannelVideos,
   getPlaylistDetails,
   getProviders,
+  getSearchSuggestions,
   searchChannelVideos,
   searchVideos,
 } from "../controllers/searchController.js";
@@ -12,6 +13,7 @@ import {
 const router = Router();
 
 router.get("/providers", getProviders);
+router.get("/suggestions", getSearchSuggestions);
 router.get("/search", searchVideos);
 router.get("/channel", getChannelVideos);
 router.get("/channel/videos", getMoreChannelVideos);
