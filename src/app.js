@@ -24,6 +24,18 @@ app.use(
 
 app.use(express.json());
 
+app.get("/", (_req, res) => {
+  res.json({
+    success: true,
+    name: "VideoHub API",
+    endpoints: {
+      health: "/api/health",
+      providers: "/api/providers",
+      search: "/api/search?provider=youtube&q=react%20tutorial",
+    },
+  });
+});
+
 app.get("/api/health", (_req, res) => {
   res.json({ success: true, status: "ok" });
 });
