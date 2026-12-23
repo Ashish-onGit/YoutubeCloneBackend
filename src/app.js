@@ -5,19 +5,31 @@ import searchRoutes from "./routes/searchRoutes.js";
 
 const app = express();
 
-const allowedOrigins = env.clientOrigin
+const normalizeOrigin = (origin) => origin.trim().replace(/\/+$/, "");
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  "http://localhost:5173",
+  "https://youtube-clone-rho-tan.vercel.app",
+];
+
+const configuredOrigins = env.clientOrigin
   .split(",")
-  .map((origin) => origin.trim())
+  .map(normalizeOrigin)
   .filter(Boolean);
+
+const allowedOrigins = new Set([
+  ...DEFAULT_ALLOWED_ORIGINS,
+  ...configuredOrigins,
+]);
 
 app.use(
   cors({
     origin(origin, callback) {
       // Allow requests without an Origin header (e.g., curl, health checks)
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || allowedOrigins.has(normalizeOrigin(origin))) {
         return callback(null, true);
       }
-      return callback(new Error(`Origin ${origin} is not allowed by CORS.`));
+      return callback(null, false);
     },
   })
 );
