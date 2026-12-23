@@ -4,13 +4,38 @@ import { ProviderError, decodeHtmlEntities } from "./providerUtils.js";
 const YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search";
 const REQUEST_TIMEOUT_MS = 10000;
 
+const ALLOWED_SEARCH_TYPES = new Set(["all", "video", "playlist", "channel"]);
+
+const getItemType = (item) => {
+  const kind = item?.id?.kind || "";
+  if (kind === "youtube#playlist" || item?.id?.playlistId) return "playlist";
+  if (kind === "youtube#channel" || item?.id?.channelId) return "channel";
+  return "video";
+};
+
+const getItemId = (item, type) => {
+  if (type === "playlist") return item?.id?.playlistId || "";
+  if (type === "channel") return item?.id?.channelId || "";
+  return item?.id?.videoId || "";
+};
+
 const mapYouTubeItem = (item) => {
   const snippet = item?.snippet || {};
   const thumbnails = snippet.thumbnails || {};
+  const type = getItemType(item);
+  const id = getItemId(item, type);
 
   return {
-    id: item?.id?.videoId || "",
-    title: decodeHtmlEntities(snippet.title || "Untitled video"),
+    id,
+    type,
+    title: decodeHtmlEntities(
+      snippet.title ||
+        (type === "channel"
+          ? snippet.channelTitle || "Untitled channel"
+          : type === "playlist"
+            ? "Untitled playlist"
+            : "Untitled video")
+    ),
     description: decodeHtmlEntities(snippet.description || ""),
     thumbnail:
       thumbnails.high?.url || thumbnails.medium?.url || thumbnails.default?.url || "",
@@ -59,6 +84,60 @@ const parseYouTubeError = (status, data) => {
   return new ProviderError(`YouTube search failed: ${message}`, 502, "YOUTUBE_API_ERROR");
 };
 
+const executeYouTubeSearch = async (params) => {
+  if (!env.youtubeApiKey) {
+    throw new ProviderError(
+      "YouTube API key is missing. Set YOUTUBE_API_KEY in server/.env and restart the backend server.",
+      503,
+      "MISSING_API_KEY"
+    );
+  }
+
+  const queryParams = new URLSearchParams({
+    part: "snippet",
+    ...params,
+    key: env.youtubeApiKey,
+  });
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${YOUTUBE_SEARCH_URL}?${queryParams.toString()}`, {
+      signal: controller.signal,
+    });
+
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw parseYouTubeError(response.status, data);
+    }
+
+    const items = Array.isArray(data?.items) ? data.items : [];
+    return items.map(mapYouTubeItem).filter((item) => Boolean(item.id));
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      throw error;
+    }
+
+    if (error?.name === "AbortError") {
+      throw new ProviderError(
+        "YouTube search request timed out. Please try again.",
+        504,
+        "UPSTREAM_TIMEOUT"
+      );
+    }
+
+    throw new ProviderError(
+      "Unable to reach the YouTube API. Check your internet connection or network settings.",
+      502,
+      "NETWORK_ERROR"
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
 export const youtubeProvider = {
   id: "youtube",
   name: "YouTube",
@@ -74,60 +153,34 @@ export const youtubeProvider = {
         : "YOUTUBE_API_KEY is not configured in server/.env.",
     };
   },
-  async search(query, maxResults = env.searchMaxResults) {
-    if (!env.youtubeApiKey) {
-      throw new ProviderError(
-        "YouTube API key is missing. Set YOUTUBE_API_KEY in server/.env and restart the backend server.",
-        503,
-        "MISSING_API_KEY"
-      );
-    }
+  async search(query, maxResults = env.searchMaxResults, type = "video") {
+    const normalizedType = ALLOWED_SEARCH_TYPES.has(type) ? type : "video";
+    const apiType =
+      normalizedType === "all" ? "video,playlist,channel" : normalizedType;
 
-    const params = new URLSearchParams({
-      part: "snippet",
-      type: "video",
-      videoEmbeddable: "true",
+    const params = {
+      type: apiType,
       maxResults: String(maxResults),
       q: query,
-      key: env.youtubeApiKey,
-    });
+    };
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-    try {
-      const response = await fetch(`${YOUTUBE_SEARCH_URL}?${params.toString()}`, {
-        signal: controller.signal,
-      });
-
-      const data = await response.json().catch(() => null);
-
-      if (!response.ok) {
-        throw parseYouTubeError(response.status, data);
-      }
-
-      const items = Array.isArray(data?.items) ? data.items : [];
-      return items.map(mapYouTubeItem).filter((video) => Boolean(video.id));
-    } catch (error) {
-      if (error instanceof ProviderError) {
-        throw error;
-      }
-
-      if (error?.name === "AbortError") {
-        throw new ProviderError(
-          "YouTube search request timed out. Please try again.",
-          504,
-          "UPSTREAM_TIMEOUT"
-        );
-      }
-
-      throw new ProviderError(
-        "Unable to reach the YouTube API. Check your internet connection or network settings.",
-        502,
-        "NETWORK_ERROR"
-      );
-    } finally {
-      clearTimeout(timeoutId);
+    // YouTube API rejects videoEmbeddable unless type is strictly "video"
+    if (normalizedType === "video") {
+      params.videoEmbeddable = "true";
     }
+
+    const results = await executeYouTubeSearch(params);
+    return normalizedType === "all"
+      ? results
+      : results.filter((item) => item.type === normalizedType);
+  },
+  async getChannelVideos(channelId, maxResults = env.searchMaxResults) {
+    return executeYouTubeSearch({
+      channelId,
+      type: "video",
+      order: "date",
+      videoEmbeddable: "true",
+      maxResults: String(maxResults),
+    });
   },
 };
