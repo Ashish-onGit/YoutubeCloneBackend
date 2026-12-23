@@ -111,13 +111,13 @@ export const getChannelVideos = async (req, res) => {
     });
   }
 
-  if (!provider.available || typeof provider.getChannelVideos !== "function") {
+  if (!provider.available || typeof provider.getChannelDetails !== "function") {
     const status = provider.getStatus();
     return res.status(503).json({
       success: false,
       provider: provider.id,
       code: "PROVIDER_UNAVAILABLE",
-      error: status.reason || `Channel videos are not available for ${provider.name}.`,
+      error: status.reason || `Channel details are not available for ${provider.name}.`,
     });
   }
 
@@ -131,12 +131,13 @@ export const getChannelVideos = async (req, res) => {
   }
 
   try {
-    const results = await provider.getChannelVideos(channelId, env.searchMaxResults);
+    const details = await provider.getChannelDetails(channelId, env.searchMaxResults);
     return res.json({
       success: true,
       provider: provider.id,
       channelId,
-      results,
+      ...details,
+      results: details.videos,
     });
   } catch (error) {
     if (error instanceof ProviderError) {
@@ -153,7 +154,70 @@ export const getChannelVideos = async (req, res) => {
       success: false,
       provider: provider.id,
       code: "INTERNAL_ERROR",
-      error: "An unexpected error occurred while loading channel videos.",
+      error: "An unexpected error occurred while loading channel details.",
+    });
+  }
+};
+
+export const getPlaylistDetails = async (req, res) => {
+  const rawProvider = typeof req.query.provider === "string" ? req.query.provider : "youtube";
+  const rawPlaylistId = typeof req.query.id === "string" ? req.query.id : "";
+  const providerId = rawProvider.trim().toLowerCase();
+  const playlistId = rawPlaylistId.trim();
+
+  const provider = getProvider(providerId);
+  if (!provider) {
+    return res.status(400).json({
+      success: false,
+      provider: providerId,
+      code: "INVALID_PROVIDER",
+      error: `Unsupported provider "${providerId}". Available providers: ${listProviderIds().join(", ")}.`,
+    });
+  }
+
+  if (!provider.available || typeof provider.getPlaylistDetails !== "function") {
+    const status = provider.getStatus();
+    return res.status(503).json({
+      success: false,
+      provider: provider.id,
+      code: "PROVIDER_UNAVAILABLE",
+      error: status.reason || `Playlist details are not available for ${provider.name}.`,
+    });
+  }
+
+  if (!playlistId) {
+    return res.status(400).json({
+      success: false,
+      provider: provider.id,
+      code: "MISSING_PLAYLIST_ID",
+      error: "A valid playlist ID is required.",
+    });
+  }
+
+  try {
+    const details = await provider.getPlaylistDetails(playlistId, 25);
+    return res.json({
+      success: true,
+      provider: provider.id,
+      playlistId,
+      ...details,
+    });
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        provider: provider.id,
+        code: error.code,
+        error: error.message,
+      });
+    }
+
+    console.error(`[VideoHub] Unexpected error loading ${provider.id} playlist:`, error);
+    return res.status(500).json({
+      success: false,
+      provider: provider.id,
+      code: "INTERNAL_ERROR",
+      error: "An unexpected error occurred while loading playlist details.",
     });
   }
 };
