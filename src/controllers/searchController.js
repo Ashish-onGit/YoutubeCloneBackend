@@ -480,7 +480,7 @@ export const getPlaylistDetails = async (req, res) => {
   }
 
   try {
-    const details = await provider.getPlaylistDetails(playlistId, 25);
+    const details = await provider.getPlaylistDetails(playlistId, 50);
     return res.json({
       success: true,
       provider: provider.id,
