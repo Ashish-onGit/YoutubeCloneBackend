@@ -485,6 +485,30 @@ export const youtubeProvider = {
       clearTimeout(timeoutId);
     }
   },
+  async getVideoById(videoId) {
+    const data = await fetchYouTubeJson("videos", {
+      part: "snippet,contentDetails,statistics",
+      id: videoId,
+    });
+
+    const item = data.items?.[0];
+    if (!item) return null;
+
+    const snippet = item.snippet || {};
+    return {
+      videoId: item.id,
+      title: decodeHtmlEntities(snippet.title || "Untitled video"),
+      description: decodeHtmlEntities(snippet.description || ""),
+      thumbnail:
+        pickThumbnail(snippet.thumbnails) ||
+        `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      channelName: decodeHtmlEntities(snippet.channelTitle || "Unknown channel"),
+      duration: formatIsoDuration(item.contentDetails?.duration),
+      viewCount: item.statistics?.viewCount || null,
+      publishedAt: snippet.publishedAt || null,
+      provider: "youtube",
+    };
+  },
   async getPlaylistDetails(playlistId, maxResults = 25) {
     const [playlistData, itemsData] = await Promise.all([
       fetchYouTubeJson("playlists", {

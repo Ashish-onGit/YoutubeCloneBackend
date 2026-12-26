@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import { env } from "./config/env.js";
 import searchRoutes from "./routes/searchRoutes.js";
+import sharedVideoRoutes from "./routes/sharedVideoRoutes.js";
 
 const app = express();
 
@@ -34,16 +35,18 @@ app.use(
   })
 );
 
-app.use(express.json());
+app.use(express.json({ limit: "16kb" }));
 
 app.get("/", (_req, res) => {
   res.json({
     success: true,
-    name: "VideoHub API",
+    name: "StudyFlow API",
     endpoints: {
       health: "/api/health",
       providers: "/api/providers",
+      suggestions: "/api/suggestions?provider=youtube&q=react",
       search: "/api/search?provider=youtube&q=react%20tutorial",
+      sharedVideos: "/api/shared-videos",
     },
   });
 });
@@ -53,6 +56,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api", searchRoutes);
+app.use("/api/shared-videos", sharedVideoRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({

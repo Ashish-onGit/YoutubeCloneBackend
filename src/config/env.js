@@ -14,5 +14,6 @@ export const env = {
   port: parsePositiveInt(process.env.PORT, 5000),
   clientOrigin: (process.env.CLIENT_ORIGIN || "http://localhost:5173").trim(),
   youtubeApiKey: (process.env.YOUTUBE_API_KEY || "").trim(),
+  mongodbUri: (process.env.MONGODB_URI || "").trim(),
   searchMaxResults: Math.min(parsePositiveInt(process.env.SEARCH_MAX_RESULTS, 12), 50),
 };
